@@ -16,7 +16,6 @@ def get_model(
 ) -> LLMModel:
     """创建对应 LLM API 的工厂函数
 
-    `format` 沿用既有参数名以保持公开 API 稳定，故此处屏蔽内建名遮蔽告警。
     """
     if not format:
         raise ValueError("format参数不可为空")
