@@ -44,11 +44,12 @@ QUESTIONS = ("帮我查一下北京现在的天气怎么样？", "那这样的�
 
 
 async def main() -> None:
-    _ = load_dotenv()
+    # .env 优先于机器上的同名环境变量，示例的配置只认 .env
+    _ = load_dotenv(override=True)
     async with get_model(
-        getenv("AIER_MODEL") or "",
-        getenv("AIER_API_KEY") or "",
-        base_url=getenv("AIER_BASE_URL"),
+        getenv("MODEL") or "",
+        getenv("API_KEY") or "",
+        base_url=getenv("BASE_URL"),
     ) as model:
         agent = Agent(
             model,

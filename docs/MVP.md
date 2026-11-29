@@ -59,11 +59,12 @@ async with get_model("your-model", api_key, base_url=None) as model:
 
 ## 验收清单
 
-除真实密钥端到端一项外，以下条目已由 `tests/` 覆盖。
+以下条目已由 `tests/` 或真实密钥端到端覆盖。
 
 - [x] `import aier` 直接可用，公开面为 `Agent`、`AgentTool`、`get_model` 与消息/事件类型
-- [ ] 只配置 `AIER_MODEL` 与 `AIER_API_KEY` 即可跑通 `examples/base_dialogue.py`；
-      `AIER_BASE_URL` 可选，缺省走官方地址
+- [x] 只配置 `examples/.env` 的 `MODEL`、`API_KEY`、`BASE_URL` 即可跑通 `examples/base_dialogue.py`；
+      `BASE_URL` 留空时走官方地址。2026-11-30 用 `deepseek-flash` 验证，
+      另跑通 `tool_call_weather.py`（工具闭环）与 `file_agent.py`（4 次工具调用、5 次模型请求）
 - [x] `get_model` 在模型名为空、格式不支持时报错并指出该改哪个参数
 - [x] 单轮对话：事件顺序为 `stream_start → text_* → stream_end → run_end`，`iterations == 1`
 - [x] 工具调用：`tool_result` 正确回灌，第二次模型请求能看到工具结果，`iterations == 2`

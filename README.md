@@ -6,8 +6,8 @@ Aier 是一个从零实现的轻量级 Agent 框架，用于学习 Agent 底层�
 
 ## 快速开始
 
-只需要配置密钥和模型名：把 [`examples/.env.example`](examples/.env.example) 复制为 `examples/.env`，填写
-`AIER_MODEL` 与 `AIER_API_KEY`（`AIER_BASE_URL` 可选），然后：
+只需要配置 `.env`：把 [`examples/.env.example`](examples/.env.example) 复制为 `examples/.env`，
+填写 `MODEL`、`API_KEY` 与 `BASE_URL` 三项，然后：
 
 ```bash
 uv run python examples/base_dialogue.py    # 直接调用模型，历史由调用方维护
@@ -36,7 +36,7 @@ async def add(args: AddArgs) -> str:
 
 
 async def main() -> None:
-    async with get_model(getenv("AIER_MODEL") or "", getenv("AIER_API_KEY") or "") as model:
+    async with get_model(getenv("MODEL") or "", getenv("API_KEY") or "") as model:
         agent = Agent(
             model,
             tools=[

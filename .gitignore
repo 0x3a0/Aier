@@ -9,5 +9,7 @@ test/
 .ruff_cache/
 .pytest_cache/
 
+# 本地凭据：任何目录下的 .env 都不入库，示例只提交 .env.example
 .env
+
 AGENTS.md

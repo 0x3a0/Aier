@@ -18,11 +18,8 @@ from pydantic import BaseModel, Field
 
 from aier import Agent, AgentTool, get_model
 
-#: 先加载 .env，再解析根目录，否则 AIER_DEMO_DIR 不会生效
-_ = load_dotenv()
-
-#: 工具只能访问这个目录，默认是当前工作目录
-ROOT = Path(getenv("AIER_DEMO_DIR", ".")).resolve()
+#: 工具只能访问当前工作目录，避免越权读取
+ROOT = Path.cwd().resolve()
 
 MAX_LIST_ENTRIES = 200
 MAX_GREP_MATCHES = 50
@@ -139,14 +136,16 @@ TOOLS = [
 
 
 async def main() -> None:
+    # .env 优先于机器上的同名环境变量，示例的配置只认 .env
+    _ = load_dotenv(override=True)
     question = " ".join(sys.argv[1:]) or "这个项目里有哪些 Python 文件？各自负责什么？"
     print(f"根目录：{ROOT}")
     print(f"用户：{question}\n")
 
     async with get_model(
-        getenv("AIER_MODEL") or "",
-        getenv("AIER_API_KEY") or "",
-        base_url=getenv("AIER_BASE_URL"),
+        getenv("MODEL") or "",
+        getenv("API_KEY") or "",
+        base_url=getenv("BASE_URL"),
     ) as model:
         agent = Agent(model, tools=TOOLS, system_prompt=SYSTEM_PROMPT)
         async for event in agent.run(question):

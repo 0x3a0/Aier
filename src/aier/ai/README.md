@@ -16,7 +16,7 @@ from aier.ai import Context, UserMessage, get_model
 
 
 async def main() -> None:
-    async with get_model("your-model", getenv("AIER_API_KEY") or "") as model:
+    async with get_model("your-model", getenv("API_KEY") or "") as model:
         context = Context(
             system_prompt="请简洁回答。",
             messages=[UserMessage(content="你好")],
