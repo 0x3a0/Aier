@@ -2,7 +2,7 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from .tool import Tool
+from .tool import ToolSchema
 
 BaseModel.__str__ = BaseModel.__repr__
 
@@ -47,8 +47,8 @@ class AssistantMessage(BaseModel):
     provider: str | None = None
     model: str
     response_id: str
-    usage: Usage
-    finish_reason: FinishReason
+    usage: Usage | None = None
+    finish_reason: FinishReason | None = None
     create_timestamp: int
 
 
@@ -68,7 +68,7 @@ class Context(BaseModel):
 
     system_prompt: str | None = None
     messages: list[Message]
-    tools: list[Tool] | None = None
+    tools: list[ToolSchema] | None = None
 
 
 class StreamStartEvent(BaseModel):
@@ -112,17 +112,20 @@ class TextEndEvent(BaseModel):
 
 class ToolCallStartEvent(BaseModel):
     type: Literal["tool_call_start"] = "tool_call_start"
+    index: int
     portion: AssistantMessage
 
 
 class ToolCallDeltaEvent(BaseModel):
     type: Literal["tool_call_delta"] = "tool_call_delta"
+    index: int
     delta: str
     portion: AssistantMessage
 
 
 class ToolCallEndEvent(BaseModel):
     type: Literal["tool_call_end"] = "tool_call_end"
+    index: int
     tool_call: ToolCall
     portion: AssistantMessage
 
