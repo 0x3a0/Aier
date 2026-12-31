@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from typing import Any, assert_never
 
-from openai.types.chat.chat_completion_chunk import ChoiceDeltaToolCall
+from openai.types.chat.chat_completion_chunk import ChoiceDelta, ChoiceDeltaToolCall
 
 from ...tool import ToolSchema
 from ...types import (
@@ -16,6 +16,7 @@ from ...types import (
     ToolResultMessage,
     UserMessage,
 )
+from .compat import OpenAICompat
 
 #: 由框架托管、不允许通过 `extra` / `extra_body` 覆盖的请求字段。
 _MANAGED_FIELDS = frozenset({"model", "messages", "tools", "stream"})
@@ -30,12 +31,15 @@ def build_request(
     model_name: str,
     context: Context,
     options: ModelOptions | None = None,
+    *,
+    compat: OpenAICompat | None = None,
 ) -> dict[str, Any]:
     """纯函数出站编解码：将领域上下文与 Model Options 转成 OpenAI Chat Completions 请求参数。"""
+    effective_compat = compat if compat is not None else OpenAICompat()
     messages: list[dict[str, Any]] = []
     if context.system_prompt:
         messages.append({"role": "system", "content": context.system_prompt})
-    messages.extend(_serialize_messages(context.messages))
+    messages.extend(_serialize_messages(context.messages, effective_compat))
 
     params: dict[str, Any] = {
         "model": model_name,
@@ -101,16 +105,16 @@ def _apply_extra(
     params.update(extra)
 
 
-def _serialize_messages(messages: Sequence[Message]) -> list[dict[str, Any]]:
-    return [_serialize_message(message) for message in messages]
+def _serialize_messages(messages: Sequence[Message], compat: OpenAICompat) -> list[dict[str, Any]]:
+    return [_serialize_message(message, compat) for message in messages]
 
 
-def _serialize_message(message: Message) -> dict[str, Any]:
+def _serialize_message(message: Message, compat: OpenAICompat) -> dict[str, Any]:
     match message:
         case UserMessage():
             return {"role": "user", "content": message.content}
         case AssistantMessage():
-            return _serialize_assistant_message(message)
+            return _serialize_assistant_message(message, compat)
         case ToolResultMessage():
             return {
                 "role": "tool",
@@ -121,15 +125,15 @@ def _serialize_message(message: Message) -> dict[str, Any]:
             assert_never(message)
 
 
-def _serialize_assistant_message(message: AssistantMessage) -> dict[str, Any]:
+def _serialize_assistant_message(message: AssistantMessage, compat: OpenAICompat) -> dict[str, Any]:
     text = "".join(block.text for block in message.content if isinstance(block, TextContent))
     converted: dict[str, Any] = {"role": "assistant", "content": text or None}
 
     thinking = "".join(
         block.thinking for block in message.content if isinstance(block, ThinkingContent)
     )
-    if thinking:
-        converted["reasoning_content"] = thinking
+    if compat.reasoning_field is not None and thinking:
+        converted[compat.reasoning_field] = thinking
 
     calls = [
         {
@@ -162,6 +166,19 @@ def parse_finish_reason(reason: str | None) -> FinishReason | None:
             return reason
         case _:
             return "unknown"
+
+
+#: 入站思考增量兼容的生态扩展字段，按优先级排列。
+_REASONING_FIELDS = ("reasoning_content", "reasoning")
+
+
+def extract_reasoning_delta(delta: ChoiceDelta) -> str:
+    """纯函数抽取思考增量：兼容 reasoning_content 与 reasoning 两种扩展字段。"""
+    for field in _REASONING_FIELDS:
+        value: Any = getattr(delta, field, None)
+        if isinstance(value, str) and value:
+            return value
+    return ""
 
 
 def extract_tool_call_delta(tool_call: ChoiceDeltaToolCall) -> tuple[str, str]:

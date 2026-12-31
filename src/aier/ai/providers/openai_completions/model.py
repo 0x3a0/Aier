@@ -1,5 +1,5 @@
 from collections.abc import AsyncGenerator
-from typing import Any, cast, override
+from typing import cast, override
 
 from openai import AsyncOpenAI, AsyncStream
 from openai.types.chat import ChatCompletionChunk
@@ -8,7 +8,13 @@ from openai.types.chat.chat_completion_chunk import Choice
 from ...model import Model, ModelOptions
 from ...stream import AssistantStreamAccumulator
 from ...types import AssistantMessageEvent, Context, Usage
-from .codec import build_request, extract_tool_call_delta, parse_finish_reason
+from .codec import (
+    build_request,
+    extract_reasoning_delta,
+    extract_tool_call_delta,
+    parse_finish_reason,
+)
+from .compat import OpenAICompat
 
 
 class OpenAICompletionsModel(Model):
@@ -26,11 +32,13 @@ class OpenAICompletionsModel(Model):
         base_url: str | None = None,
         *,
         client: AsyncOpenAI | None = None,
+        compat: OpenAICompat | None = None,
     ) -> None:
         if not model_name:
             raise ValueError("model_name 不可为空：请指定要使用的模型名")
 
         self._model_name = model_name
+        self._compat = compat if compat is not None else OpenAICompat()
         if client is not None:
             self._client = client
             self._owns_client = False
@@ -66,7 +74,7 @@ class OpenAICompletionsModel(Model):
     async def stream_invoke(
         self, context: Context, options: ModelOptions | None = None
     ) -> AsyncGenerator[AssistantMessageEvent]:
-        params = build_request(self._model_name, context, options)
+        params = build_request(self._model_name, context, options, compat=self._compat)
         stream = cast(
             AsyncStream[ChatCompletionChunk],
             await self._client.chat.completions.create(**params),
@@ -85,10 +93,9 @@ class OpenAICompletionsModel(Model):
                 choice: Choice | None = chunk.choices[0] if chunk.choices else None
                 delta = choice.delta if choice is not None else None
                 if delta is not None:
-                    # reasoning_content 是供应商扩展字段，运行时可能不存在。
-                    reasoning_content: Any = getattr(delta, "reasoning_content", None)
-                    if reasoning_content:
-                        for event in accumulator.append_thinking(reasoning_content):
+                    reasoning = extract_reasoning_delta(delta)
+                    if reasoning:
+                        for event in accumulator.append_thinking(reasoning):
                             yield event
                     if delta.content:
                         for event in accumulator.append_text(delta.content):

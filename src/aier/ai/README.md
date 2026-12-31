@@ -86,7 +86,11 @@ Provider 会将其转换为接口所需的 tool_call_id，并转换模型消息�
 delta 仅表示本次增量，最终完整消息位于 StreamEndEvent.message。
 工具事件的 index 仅在本条响应内标识调用，允许不同工具的参数片段交错返回。
 
-思考内容目前适配兼容接口的 reasoning_content 扩展字段。
+思考内容入站自动兼容 reasoning_content 与 reasoning 两种生态扩展字段。
+默认出站请求会把历史助手消息中的思考内容写回 reasoning_content；对接严格官方
+OpenAI 端点或其他方言时，可在构造 OpenAICompletionsModel 时传入不可变的
+OpenAICompat 配置（从 aier.ai.providers 导入）：reasoning_field 可改为其他
+字段名，设为 None 则完全省略该非标字段。
 生成中的 finish_reason 为 None，结束时保留实际的 stop、tool_calls、
 length、content_filter，或把其他非空结束原因规范化为 unknown。
 length 与 content_filter 表示响应被截断或过滤，仍会发出流结束事件。

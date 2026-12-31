@@ -7,6 +7,11 @@ from aier.ai.types import (
     TextContent,
     TextDeltaEvent,
     TextEndEvent,
+    TextStartEvent,
+    ThinkingContent,
+    ThinkingDeltaEvent,
+    ThinkingEndEvent,
+    ThinkingStartEvent,
     Usage,
 )
 
@@ -47,6 +52,52 @@ def test_text_stream_lifecycle_and_metadata() -> None:
     assert len(end.message.content) == 1
     assert isinstance(end.message.content[0], TextContent)
     assert end.message.content[0].text == "你好"
+
+
+def test_thinking_lifecycle_ignores_empty_deltas_and_auto_closes_at_finish() -> None:
+    accumulator = AssistantStreamAccumulator(provider="test-provider", model="test-model")
+    _ = accumulator.start()
+
+    first = accumulator.append_thinking("先")
+    assert [event.type for event in first] == ["thinking_start", "thinking_delta"]
+    assert isinstance(first[0], ThinkingStartEvent)
+    assert isinstance(first[1], ThinkingDeltaEvent)
+    assert first[1].delta == "先"
+
+    # 空字符串增量与空 delta chunk 不产生事件，也不会关闭活动思考块
+    assert accumulator.append_thinking("") == []
+    assert accumulator.append_text("") == []
+
+    second = accumulator.append_thinking("想")
+    assert second == [ThinkingDeltaEvent(delta="想")]
+
+    closing = accumulator.on_finish_reason("stop")
+    assert closing == [ThinkingEndEvent(content="先想")]
+
+    end = accumulator.finalize()
+    assert end.finish_reason == "stop"
+    assert end.message.content == [ThinkingContent(thinking="先想")]
+
+
+def test_thinking_switches_to_text_by_closing_thinking_before_text_start() -> None:
+    accumulator = AssistantStreamAccumulator(provider="test-provider", model="test-model")
+    _ = accumulator.start()
+    _ = accumulator.append_thinking("先想")
+
+    events = accumulator.append_text("答")
+
+    assert events == [
+        ThinkingEndEvent(content="先想"),
+        TextStartEvent(),
+        TextDeltaEvent(delta="答"),
+    ]
+
+    _ = accumulator.on_finish_reason("stop")
+    end = accumulator.finalize()
+    assert end.message.content == [
+        ThinkingContent(thinking="先想"),
+        TextContent(text="答"),
+    ]
 
 
 def test_finish_reason_closes_text_before_trailing_usage() -> None:
