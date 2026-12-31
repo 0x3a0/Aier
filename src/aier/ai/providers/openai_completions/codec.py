@@ -16,7 +16,7 @@ from ...types import (
     ToolResultMessage,
     UserMessage,
 )
-from .compat import OpenAICompat
+from .compat import DEFAULT_OPENAI_COMPAT, OpenAICompat
 
 #: 由框架托管、不允许通过 `extra` / `extra_body` 覆盖的请求字段。
 _MANAGED_FIELDS = frozenset({"model", "messages", "tools", "stream"})
@@ -26,20 +26,22 @@ _GENERIC_FIELDS = frozenset(
     {"temperature", "max_tokens", "top_p", "stop", "timeout", "stream_options"}
 )
 
+#: 入站思考增量兼容的生态扩展字段，按优先级排列。
+_REASONING_FIELDS = ("reasoning_content", "reasoning")
+
 
 def build_request(
     model_name: str,
     context: Context,
     options: ModelOptions | None = None,
     *,
-    compat: OpenAICompat | None = None,
+    compat: OpenAICompat = DEFAULT_OPENAI_COMPAT,
 ) -> dict[str, Any]:
     """纯函数出站编解码：将领域上下文与 Model Options 转成 OpenAI Chat Completions 请求参数。"""
-    effective_compat = compat if compat is not None else OpenAICompat()
     messages: list[dict[str, Any]] = []
     if context.system_prompt:
         messages.append({"role": "system", "content": context.system_prompt})
-    messages.extend(_serialize_messages(context.messages, effective_compat))
+    messages.extend(_serialize_messages(context.messages, compat))
 
     params: dict[str, Any] = {
         "model": model_name,
@@ -166,10 +168,6 @@ def parse_finish_reason(reason: str | None) -> FinishReason | None:
             return reason
         case _:
             return "unknown"
-
-
-#: 入站思考增量兼容的生态扩展字段，按优先级排列。
-_REASONING_FIELDS = ("reasoning_content", "reasoning")
 
 
 def extract_reasoning_delta(delta: ChoiceDelta) -> str:

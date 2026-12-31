@@ -14,7 +14,7 @@ from .codec import (
     extract_tool_call_delta,
     parse_finish_reason,
 )
-from .compat import OpenAICompat
+from .compat import DEFAULT_OPENAI_COMPAT, OpenAICompat
 
 
 class OpenAICompletionsModel(Model):
@@ -38,7 +38,7 @@ class OpenAICompletionsModel(Model):
             raise ValueError("model_name 不可为空：请指定要使用的模型名")
 
         self._model_name = model_name
-        self._compat = compat if compat is not None else OpenAICompat()
+        self._compat: OpenAICompat = compat if compat is not None else DEFAULT_OPENAI_COMPAT
         if client is not None:
             self._client = client
             self._owns_client = False

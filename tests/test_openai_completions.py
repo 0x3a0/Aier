@@ -117,6 +117,20 @@ def _request_messages(context: Context, compat: OpenAICompat | None = None) -> l
     return requests[0]["messages"]
 
 
+def _stream_events(
+    chunks: Sequence[dict[str, Any]], compat: OpenAICompat | None = None
+) -> list[AssistantMessageEvent]:
+    async def scenario() -> list[AssistantMessageEvent]:
+        client = _client_for(chunks, [])
+        try:
+            model = OpenAICompletionsModel("test-model", client=client, compat=compat)
+            return await _collect(model, Context(messages=[UserMessage(content="hi")]))
+        finally:
+            await client.close()
+
+    return _run(scenario())
+
+
 def _thinking_history() -> Context:
     return Context(
         messages=[
@@ -132,6 +146,12 @@ def test_openai_compat_defaults_and_immutability() -> None:
     assert compat.reasoning_field == "reasoning_content"
     with pytest.raises(ValidationError):
         compat.reasoning_field = None  # type: ignore[misc]
+
+
+@pytest.mark.parametrize("field", ["", "   ", "role", "content", "tool_calls"])
+def test_openai_compat_rejects_invalid_reasoning_field(field: str) -> None:
+    with pytest.raises(ValidationError):
+        OpenAICompat(reasoning_field=field)
 
 
 def test_custom_reasoning_field_serializes_thinking() -> None:
@@ -174,22 +194,13 @@ def test_empty_thinking_omits_reasoning_field() -> None:
 
 @pytest.mark.parametrize("field", ["reasoning_content", "reasoning"])
 def test_stream_parses_reasoning_fields(field: str) -> None:
-    requests: list[dict[str, Any]] = []
-
-    async def scenario() -> list[AssistantMessageEvent]:
-        chunks = [
+    events = _stream_events(
+        [
             _chunk(delta_extra={field: "先"}),
             _chunk(delta_extra={field: "想"}),
             _chunk(finish_reason="stop"),
         ]
-        client = _client_for(chunks, requests)
-        try:
-            model = OpenAICompletionsModel("test-model", client=client)
-            return await _collect(model, Context(messages=[UserMessage(content="hi")]))
-        finally:
-            await client.close()
-
-    events = _run(scenario())
+    )
 
     assert [event.type for event in events] == [
         "stream_start",
@@ -208,24 +219,15 @@ def test_stream_parses_reasoning_fields(field: str) -> None:
 
 
 def test_empty_heartbeat_chunks_do_not_close_thinking_block() -> None:
-    requests: list[dict[str, Any]] = []
-
-    async def scenario() -> list[AssistantMessageEvent]:
-        chunks = [
+    events = _stream_events(
+        [
             _chunk(delta_extra={"reasoning_content": "第一段"}),
             _chunk(),
             _chunk(delta_extra={"reasoning_content": "", "content": ""}),
             _chunk(delta_extra={"reasoning_content": "第二段"}),
             _chunk(finish_reason="stop"),
         ]
-        client = _client_for(chunks, requests)
-        try:
-            model = OpenAICompletionsModel("test-model", client=client)
-            return await _collect(model, Context(messages=[UserMessage(content="hi")]))
-        finally:
-            await client.close()
-
-    events = _run(scenario())
+    )
 
     assert [event.type for event in events] == [
         "stream_start",
@@ -244,22 +246,13 @@ def test_empty_heartbeat_chunks_do_not_close_thinking_block() -> None:
 
 
 def test_thinking_switches_to_text_with_thinking_end_before_text_start() -> None:
-    requests: list[dict[str, Any]] = []
-
-    async def scenario() -> list[AssistantMessageEvent]:
-        chunks = [
+    events = _stream_events(
+        [
             _chunk(delta_extra={"reasoning_content": "先想"}),
             _chunk(content="答"),
             _chunk(finish_reason="stop"),
         ]
-        client = _client_for(chunks, requests)
-        try:
-            model = OpenAICompletionsModel("test-model", client=client)
-            return await _collect(model, Context(messages=[UserMessage(content="hi")]))
-        finally:
-            await client.close()
-
-    events = _run(scenario())
+    )
 
     assert [event.type for event in events] == [
         "stream_start",
