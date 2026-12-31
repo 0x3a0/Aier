@@ -25,7 +25,7 @@ async def main() -> None:
             if event.type == "text_delta":
                 print(event.delta, end="", flush=True)
             elif event.type == "stream_end":
-                context.messages.append(event.portion)
+                context.messages.append(event.message)
 
 
 if __name__ == "__main__":
@@ -33,8 +33,9 @@ if __name__ == "__main__":
 ~~~
 
 工厂只创建模型实例，网络请求在异步消费 stream_invoke() 时发起。
-签名是 `get_model(model_name, api_key, *, base_url=None, format="openai")`：
-模型名与密钥必填，`base_url` 缺省走官方地址，框架不读取环境变量。
+签名是 `get_model(model_name, api_key, *, base_url=None, provider="openai-completions")`：
+模型名与密钥必填，`base_url` 缺省或为空字符串时走官方地址，`provider` 支持 `"openai"`
+作为 `"openai-completions"` 的简短别名。框架不读取环境变量。
 模型实例可以在同一异步上下文内用于多次请求；退出上下文后客户端关闭。
 也可以显式调用 await model.close()。
 
@@ -76,28 +77,31 @@ Provider 会将其转换为接口所需的 tool_call_id，并转换模型消息�
 
 | 事件 | 标识 | 主要字段 |
 | --- | --- | --- |
-| 流开始 / 结束 | stream_start / stream_end | portion；结束事件另有 finish_reason |
+| 流开始 / 结束 | stream_start / stream_end | 结束事件有 finish_reason 与最终 message |
 | 思考开始 / 增量 / 结束 | thinking_start / thinking_delta / thinking_end | 增量有 delta，结束有 content |
 | 文本开始 / 增量 / 结束 | text_start / text_delta / text_end | 增量有 delta，结束有 content |
 | 工具开始 / 增量 / 结束 | tool_call_start / tool_call_delta / tool_call_end | index；增量有 delta，结束有完整 tool_call |
 
-所有事件都有 portion，引用本次响应中持续更新的同一条 AssistantMessage。
-保存早期事件不会保存当时的消息快照；需要快照时使用 event.portion.model_copy(deep=True)。
-delta 仅表示本次增量，最终完整消息位于 StreamEndEvent.portion。
+中间事件轻量且不可变，不携带会随流变化的消息引用。
+delta 仅表示本次增量，最终完整消息位于 StreamEndEvent.message。
 工具事件的 index 仅在本条响应内标识调用，允许不同工具的参数片段交错返回。
 
 思考内容目前适配兼容接口的 reasoning_content 扩展字段。
 生成中的 finish_reason 为 None，结束时保留实际的 stop、tool_calls、
-length 或 content_filter。后两者表示响应被截断或过滤，仍会发出流结束事件。
+length、content_filter，或把其他非空结束原因规范化为 unknown。
+length 与 content_filter 表示响应被截断或过滤，仍会发出流结束事件。
 
-## 额外参数与用量
+## 调用选项与用量
 
-stream_invoke() 可透传 temperature、timeout、stream_options、extra_body 等 SDK 参数。
-model、messages、tools、stream 由框架管理，传入同名额外参数会抛出 ValueError，
-包括通过 extra_body 覆盖。n 仅支持整数 1。
+stream_invoke() 通过不可变的 ModelOptions 传入调用选项，包括 temperature、
+max_tokens、top_p、stop、timeout 与 include_usage。协议扩展参数通过 extra
+逃生舱显式透传，例如 extra={"extra_body": {"top_k": 20}, "seed": 42}。
+model、messages、tools、stream 由框架管理，在 extra 或 extra_body 中覆盖它们
+会抛出 ValueError；n 仅支持整数 1。通用字段与 extra 冲突时同样会抛出 ValueError。
 
-需要用量且接口支持时，可传入 stream_options={"include_usage": True}。
-用量位于最终消息的 usage；没有返回时为 None，不能作为零用量统计。
+需要用量且接口支持时，可设置 include_usage=True，框架会映射为
+stream_options={"include_usage": True}。用量位于最终消息的 usage；
+没有返回时为 None，不能作为零用量统计。
 
 ## 失败、取消与提前停止
 

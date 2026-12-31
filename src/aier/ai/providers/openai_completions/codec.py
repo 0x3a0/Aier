@@ -1,10 +1,13 @@
 from collections.abc import Sequence
 from typing import Any, assert_never
 
+from openai.types.chat.chat_completion_chunk import ChoiceDeltaToolCall
+
 from ...tool import ToolSchema
 from ...types import (
     AssistantMessage,
     Context,
+    FinishReason,
     Message,
     ModelOptions,
     TextContent,
@@ -148,3 +151,22 @@ def _serialize_tools(tools: Sequence[ToolSchema]) -> list[dict[str, Any]]:
     if any(tool.get("type") != "function" for tool in tools):
         raise ValueError("目前仅支持 function 工具")
     return list(tools)
+
+
+def parse_finish_reason(reason: str | None) -> FinishReason | None:
+    """将 OpenAI 的结束原因规范化为领域枚举；未知非空值归为 unknown。"""
+    match reason:
+        case None | "":
+            return None
+        case "stop" | "tool_calls" | "length" | "content_filter":
+            return reason
+        case _:
+            return "unknown"
+
+
+def extract_tool_call_delta(tool_call: ChoiceDeltaToolCall) -> tuple[str, str]:
+    """纯函数抽取工具调用增量的名称与参数片段。"""
+    function = tool_call.function
+    if function is None:
+        return "", ""
+    return function.name or "", function.arguments or ""

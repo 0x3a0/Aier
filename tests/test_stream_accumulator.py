@@ -81,3 +81,22 @@ def test_known_finish_reasons_are_preserved(reason: FinishReason) -> None:
 
     assert accumulator.on_finish_reason(reason) == []
     assert accumulator.finalize().finish_reason == reason
+
+
+def test_finalize_snapshots_message_and_rejects_later_mutation() -> None:
+    accumulator = AssistantStreamAccumulator(provider="test-provider", model="test-model")
+    _ = accumulator.start()
+    _ = accumulator.append_text("完整回答")
+    _ = accumulator.on_finish_reason("stop")
+
+    end = accumulator.finalize()
+
+    with pytest.raises(RuntimeError, match="已经结束"):
+        accumulator.append_text("追加内容")
+    with pytest.raises(RuntimeError, match="已经结束"):
+        accumulator.set_usage(Usage(input=1, output=1, total_tokens=2))
+    with pytest.raises(RuntimeError, match="已经结束"):
+        accumulator.finalize()
+
+    assert end.message.content[0].text == "完整回答"
+    assert end.message.usage is None

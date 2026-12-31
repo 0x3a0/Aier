@@ -5,7 +5,7 @@ from os import getenv
 
 from dotenv import load_dotenv
 
-from aier.ai import Context, UserMessage, get_model
+from aier.ai import Context, ModelOptions, UserMessage, get_model
 
 
 async def main() -> None:
@@ -19,11 +19,11 @@ async def main() -> None:
         context = Context(
             system_prompt="你的名字是0xAI", messages=[UserMessage(content="你叫什么")]
         )
-        async for event in model.stream_invoke(context, temperature=0.8):
+        async for event in model.stream_invoke(context, ModelOptions(temperature=0.8)):
             if event.type == "text_delta":
                 print(event.delta, end="", flush=True)
             elif event.type == "stream_end":
-                context.messages.append(event.portion)
+                context.messages.append(event.message)
         print()
 
 

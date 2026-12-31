@@ -3,12 +3,12 @@ from typing import Any, cast, override
 
 from openai import AsyncOpenAI, AsyncStream
 from openai.types.chat import ChatCompletionChunk
-from openai.types.chat.chat_completion_chunk import Choice, ChoiceDeltaToolCall
+from openai.types.chat.chat_completion_chunk import Choice
 
 from ...model import Model, ModelOptions
 from ...stream import AssistantStreamAccumulator
-from ...types import AssistantMessageEvent, Context, FinishReason, Usage
-from .codec import build_request
+from ...types import AssistantMessageEvent, Context, Usage
+from .codec import build_request, extract_tool_call_delta, parse_finish_reason
 
 
 class OpenAICompletionsModel(Model):
@@ -78,8 +78,8 @@ class OpenAICompletionsModel(Model):
             async for chunk in stream:
                 # 尾随的 usage 汇总块可能缺少元数据，不能覆盖之前的有效值。
                 accumulator.set_metadata(
-                    response_id=chunk.id,  # type: ignore[arg-type]
-                    create_timestamp=chunk.created,  # type: ignore[arg-type]
+                    response_id=chunk.id,
+                    create_timestamp=chunk.created,
                 )
 
                 choice: Choice | None = chunk.choices[0] if chunk.choices else None
@@ -95,15 +95,17 @@ class OpenAICompletionsModel(Model):
                             yield event
                     if delta.tool_calls:
                         for call in delta.tool_calls:
+                            name, arguments = extract_tool_call_delta(call)
                             for event in accumulator.append_tool_call(
                                 call.index,
                                 id=call.id or "",
-                                name=_function_name(call),
-                                arguments=_function_arguments(call),
+                                name=name,
+                                arguments=arguments,
                             ):
                                 yield event
 
-                finish_reason = _parse_finish_reason(choice)
+                raw_finish_reason = choice.finish_reason if choice is not None else None
+                finish_reason = parse_finish_reason(raw_finish_reason)
                 if finish_reason is not None:
                     for event in accumulator.on_finish_reason(finish_reason):
                         yield event
@@ -118,31 +120,3 @@ class OpenAICompletionsModel(Model):
                     )
 
         yield accumulator.finalize()
-
-
-def _function_name(tool_call: ChoiceDeltaToolCall) -> str:
-    if tool_call.function is None or tool_call.function.name is None:
-        return ""
-    return tool_call.function.name
-
-
-def _function_arguments(tool_call: ChoiceDeltaToolCall) -> str:
-    if tool_call.function is None or tool_call.function.arguments is None:
-        return ""
-    return tool_call.function.arguments
-
-
-def _parse_finish_reason(choice: Choice | None) -> FinishReason | None:
-    """将 OpenAI 的结束原因规范化为领域枚举；未知非空值归为 unknown。"""
-    if choice is None:
-        return None
-    reason = choice.finish_reason
-    match reason:
-        case None:
-            return None
-        case "stop" | "tool_calls" | "length" | "content_filter":
-            return reason
-        case "":
-            return None
-        case _:
-            return "unknown"
