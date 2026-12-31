@@ -1,0 +1,150 @@
+from collections.abc import Sequence
+from typing import Any, assert_never
+
+from ...tool import ToolSchema
+from ...types import (
+    AssistantMessage,
+    Context,
+    Message,
+    ModelOptions,
+    TextContent,
+    ThinkingContent,
+    ToolCall,
+    ToolResultMessage,
+    UserMessage,
+)
+
+#: 由框架托管、不允许通过 `extra` / `extra_body` 覆盖的请求字段。
+_MANAGED_FIELDS = frozenset({"model", "messages", "tools", "stream"})
+
+#: 通用调用选项映射出的请求字段；与 `extra` 同时指定时视为冲突。
+_GENERIC_FIELDS = frozenset(
+    {"temperature", "max_tokens", "top_p", "stop", "timeout", "stream_options"}
+)
+
+
+def build_request(
+    model_name: str,
+    context: Context,
+    options: ModelOptions | None = None,
+) -> dict[str, Any]:
+    """纯函数出站编解码：将领域上下文与 Model Options 转成 OpenAI Chat Completions 请求参数。"""
+    messages: list[dict[str, Any]] = []
+    if context.system_prompt:
+        messages.append({"role": "system", "content": context.system_prompt})
+    messages.extend(_serialize_messages(context.messages))
+
+    params: dict[str, Any] = {
+        "model": model_name,
+        "messages": messages,
+        "stream": True,
+    }
+
+    # Context.tools 默认为 None，未注册工具时不应把 tools 传给 API。
+    if context.tools:
+        params["tools"] = _serialize_tools(context.tools)
+
+    if options is not None:
+        generic = _serialize_generic_options(options)
+        params.update(generic)
+        _apply_extra(params, options.extra, applied_generic=set(generic))
+
+    return params
+
+
+def _serialize_generic_options(options: ModelOptions) -> dict[str, Any]:
+    generic: dict[str, Any] = {}
+    if options.temperature is not None:
+        generic["temperature"] = options.temperature
+    if options.max_tokens is not None:
+        generic["max_tokens"] = options.max_tokens
+    if options.top_p is not None:
+        generic["top_p"] = options.top_p
+    if options.stop is not None:
+        generic["stop"] = options.stop
+    if options.timeout is not None:
+        generic["timeout"] = options.timeout
+    if options.include_usage is not None:
+        generic["stream_options"] = {"include_usage": options.include_usage}
+    return generic
+
+
+def _apply_extra(
+    params: dict[str, Any], extra: dict[str, Any], *, applied_generic: set[str]
+) -> None:
+    if not extra:
+        return
+
+    nested = extra.get("extra_body")
+    if nested is not None and not isinstance(nested, dict):
+        raise ValueError("extra_body 必须是 dict")
+
+    scopes: list[dict[str, Any]] = [extra]
+    if isinstance(nested, dict):
+        scopes.append(nested)
+
+    for scope in scopes:
+        conflicts = _MANAGED_FIELDS.intersection(scope)
+        if conflicts:
+            raise ValueError(f"不可覆盖框架托管字段: {', '.join(sorted(conflicts))}")
+        if "n" in scope and (type(scope["n"]) is not int or scope["n"] != 1):
+            raise ValueError("仅支持 n=1")
+        generic_conflicts = _GENERIC_FIELDS.intersection(scope).intersection(applied_generic)
+        if generic_conflicts:
+            raise ValueError(
+                f"extra 不可覆盖已设置的调用选项: {', '.join(sorted(generic_conflicts))}"
+            )
+
+    params.update(extra)
+
+
+def _serialize_messages(messages: Sequence[Message]) -> list[dict[str, Any]]:
+    return [_serialize_message(message) for message in messages]
+
+
+def _serialize_message(message: Message) -> dict[str, Any]:
+    match message:
+        case UserMessage():
+            return {"role": "user", "content": message.content}
+        case AssistantMessage():
+            return _serialize_assistant_message(message)
+        case ToolResultMessage():
+            return {
+                "role": "tool",
+                "tool_call_id": message.id,
+                "content": "".join(block.text for block in message.content),
+            }
+        case _:
+            assert_never(message)
+
+
+def _serialize_assistant_message(message: AssistantMessage) -> dict[str, Any]:
+    text = "".join(block.text for block in message.content if isinstance(block, TextContent))
+    converted: dict[str, Any] = {"role": "assistant", "content": text or None}
+
+    thinking = "".join(
+        block.thinking for block in message.content if isinstance(block, ThinkingContent)
+    )
+    if thinking:
+        converted["reasoning_content"] = thinking
+
+    calls = [
+        {
+            "id": block.id,
+            "type": "function",
+            "function": {"name": block.name, "arguments": block.arguments},
+        }
+        for block in message.content
+        if isinstance(block, ToolCall)
+    ]
+    if calls:
+        converted["tool_calls"] = calls
+
+    return converted
+
+
+def _serialize_tools(tools: Sequence[ToolSchema]) -> list[dict[str, Any]]:
+    """校验支持的工具种类，保留调用方的完整 schema。"""
+    if any(tool.get("type") != "function" for tool in tools):
+        raise ValueError("目前仅支持 function 工具")
+    return list(tools)

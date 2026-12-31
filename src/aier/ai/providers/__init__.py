@@ -1,7 +1,3 @@
-from .base import LLMModel
-from .openai import OpenAIModel
+from .openai_completions import OpenAICompletionsModel
 
-__all__ = [
-    "LLMModel",
-    "OpenAIModel",
-]
+__all__ = ["OpenAICompletionsModel"]

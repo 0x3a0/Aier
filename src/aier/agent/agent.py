@@ -3,7 +3,7 @@ from collections.abc import AsyncGenerator, Sequence
 
 from pydantic import ValidationError
 
-from ..ai.providers import LLMModel
+from ..ai import Model
 from ..ai.tool import ToolSchema
 from ..ai.types import (
     AssistantMessage,
@@ -34,7 +34,7 @@ class Agent:
 
     def __init__(
         self,
-        model: LLMModel,
+        model: Model,
         *,
         tools: Sequence[AgentTool] | None = None,
         system_prompt: str | None = None,
@@ -87,7 +87,7 @@ class Agent:
                 if event.type == "tool_call_end":
                     tool_calls.append(event.tool_call)
                 elif event.type == "stream_end":
-                    last_message = event.portion
+                    last_message = event.message
 
             if last_message is None:
                 raise RuntimeError("模型响应缺少结束事件")
