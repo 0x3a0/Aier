@@ -4,7 +4,7 @@
 
 ## Considered Options
 
-- **直接沿用 OpenAI 线协议与 `**kwargs`**：代码短期更少，但会把 OpenAI Chat Completions 的 JSON 结构反向泄漏到 `aier.ai` 与 `aier.agent`，新增其他协议时被迫先把 OpenAI dict 拆开再重拼，且 `base.py` 只能靠黑名单拦截非法参数。
+- **直接沿用 OpenAI 线协议与 `**kwargs`**：代码短期更少，但会把 OpenAI Chat Completions 的 JSON 结构反向泄漏到 `aier.ai` 与 `aier.agent`，新增其他协议时被迫先把 OpenAI dict 拆开再重拼，且出站请求参数只能靠黑名单拦截非法覆盖。
 
 ## Consequences
 

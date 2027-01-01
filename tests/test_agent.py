@@ -121,7 +121,7 @@ def test_model_options_are_passed_through_each_round() -> None:
     events = _run(agent, "1 加 2 等于几")
 
     assert isinstance(events[-1], RunEndEvent)
-    assert model.options == [options, options]
+    assert len(model.options) == 2
     assert model.options[0] is options
     assert model.options[1] is options
 
@@ -133,6 +133,49 @@ def test_model_options_default_to_none() -> None:
     _run(agent, "你好")
 
     assert model.options == [None]
+
+
+def test_multi_round_tool_execution() -> None:
+    received: list[int] = []
+
+    async def add(args: AddArgs) -> str:
+        received.append(args.a + args.b)
+        return str(args.a + args.b)
+
+    model = FakeModel(
+        [
+            assistant(
+                ToolCall(id="call-1", name="add", arguments='{"a": 1, "b": 2}'),
+                finish_reason="tool_calls",
+            ),
+            assistant(
+                ToolCall(id="call-2", name="add", arguments='{"a": 3, "b": 4}'),
+                finish_reason="tool_calls",
+            ),
+            assistant(TextContent(text="两次结果分别是 3 和 7")),
+        ]
+    )
+    agent = Agent(model, tools=[_add_tool(add)])
+
+    events = _run(agent, "先算 1+2，再算 3+4")
+
+    results = _results(events)
+    assert [result.tool_call_id for result in results] == ["call-1", "call-2"]
+    assert [result.content for result in results] == ["3", "7"]
+    assert received == [3, 7]
+    assert len(model.contexts) == 3
+    assert [message.role for message in agent.history] == [
+        "user",
+        "assistant",
+        "tool",
+        "assistant",
+        "tool",
+        "assistant",
+    ]
+    end = events[-1]
+    assert isinstance(end, RunEndEvent)
+    assert end.iterations == 3
+    assert _text_of(end.final_message) == "两次结果分别是 3 和 7"
 
 
 def test_tool_call_round_trip() -> None:

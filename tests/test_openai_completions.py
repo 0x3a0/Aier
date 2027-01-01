@@ -387,7 +387,7 @@ def test_interleaved_tool_call_stream_end_to_end() -> None:
     ]
 
 
-def test_thinking_text_interleaved_tool_calls_and_trailing_usage_end_to_end() -> None:
+def test_full_combined_stream_end_to_end() -> None:
     events = _stream_events(
         [
             _chunk(delta_extra={"reasoning_content": "先"}),

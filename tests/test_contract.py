@@ -2,6 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 import aier
+import aier.ai as ai
 from aier.ai import Context, ModelOptions, ToolDefinition, UserMessage
 from aier.ai.types import (
     AssistantMessage,
@@ -111,8 +112,6 @@ def test_context_tools_only_accept_tool_definitions() -> None:
 
 
 def test_public_exports_expose_current_model_contract() -> None:
-    import aier.ai as ai
-
     assert aier.Model is ai.Model
     assert aier.ModelOptions is ai.ModelOptions
     assert aier.ToolDefinition is ai.ToolDefinition

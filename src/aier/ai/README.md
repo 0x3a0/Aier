@@ -11,7 +11,7 @@
 - **Provider**：线协议适配抽象，负责在 Aier 领域表示与特定接口协议之间做双向转换；对应“接口协议”而非某一家云厂商。当前内置的 **Provider** 是 OpenAI Chat Completions，`OpenAICompletionsModel` 是它的具体实现。
 - **Model**：绑定模型标识、底层传输连接与所属 **Provider** 的调用句柄。抽象基类为 `Model`，由 `get_model` 创建；`stream_invoke(context, options)` 返回统一事件流。
 - **Model Options**：单次推理请求的调用选项，由不可变的 `ModelOptions` 表示，将跨 **Provider** 通用参数与透传给特定线协议的 `extra` 参数分离。
-- **Tool Definition**：协议无关的工具声明，由不可变的 `ToolDefinition` 表示，仅包含名称、描述与参数 JSON Schema，不含执行逻辑；Agent 层的 **Agent Tool** 通过 `to_definition()` 导出。
+- **Tool Definition**：协议无关的工具声明，由不可变的 `ToolDefinition` 表示，包含名称、描述、参数 JSON Schema 与可选的 `strict` 标记，不含执行逻辑；Agent 层的 **Agent Tool** 通过 `to_definition()` 导出。
 - `OpenAICompat`：OpenAI Chat Completions **Provider** 的生态方言配置，从 `aier.ai.providers` 导入。
 
 ## 快速入门
@@ -83,7 +83,7 @@ Agent 层的 **Agent Tool**（`AgentTool`）通过 `to_definition()` 导出 **To
 
 ## 事件模型
 
-`Model.stream_invoke()` 返回由各 **Provider** 统一产生的事件流；OpenAI Chat Completions **Provider** 内部复用 `AssistantStreamAccumulator` 状态机把流式增量转换为以下事件：
+`Model.stream_invoke()` 返回由各 **Provider** 统一产生的事件流：
 
 | 事件 | 标识 | 主要字段 |
 | --- | --- | --- |

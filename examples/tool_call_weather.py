@@ -55,6 +55,7 @@ async def main() -> None:
             model,
             tools=TOOLS,
             system_prompt="你是一个乐于助人的天气助手，回答时请使用中文。",
+            # 天气问答偏闲聊，使用示例默认温度附近的取值
             model_options=ModelOptions(temperature=0.7),
         )
         for question in QUESTIONS:

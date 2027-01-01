@@ -151,6 +151,7 @@ async def main() -> None:
             model,
             tools=TOOLS,
             system_prompt=SYSTEM_PROMPT,
+            # 文件检索场景压低温度，让工具选择与结论更稳定
             model_options=ModelOptions(temperature=0.2),
         )
         async for event in agent.run(question):
