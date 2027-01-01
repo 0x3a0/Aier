@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from ..ai.tool import ToolSchema
+from ..ai.tool import ToolDefinition
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,13 +30,10 @@ class AgentTool:
         if not callable(self.handler):
             raise TypeError(f"工具 {self.name} 的 handler 不可调用")
 
-    def to_schema(self) -> ToolSchema:
-        """生成 AI 层使用的 function tool schema；handler 等运行时字段不参与。"""
-        return {
-            "type": "function",
-            "function": {
-                "name": self.name,
-                "description": self.description,
-                "parameters": self.args_model.model_json_schema(),
-            },
-        }
+    def to_definition(self) -> ToolDefinition:
+        """导出协议无关的 Tool Definition；handler 等运行时字段不参与。"""
+        return ToolDefinition(
+            name=self.name,
+            description=self.description,
+            parameters=self.args_model.model_json_schema(),
+        )

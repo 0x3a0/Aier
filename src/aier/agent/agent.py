@@ -4,7 +4,7 @@ from collections.abc import AsyncGenerator, Sequence
 from pydantic import ValidationError
 
 from ..ai import Model
-from ..ai.tool import ToolSchema
+from ..ai.tool import ToolDefinition
 from ..ai.types import (
     AssistantMessage,
     Context,
@@ -113,8 +113,8 @@ class Agent:
                 )
 
     def _build_context(self) -> Context:
-        tools: list[ToolSchema] | None = (
-            [tool.to_schema() for tool in self._tools.values()] if self._tools else None
+        tools: list[ToolDefinition] | None = (
+            [tool.to_definition() for tool in self._tools.values()] if self._tools else None
         )
         return Context(system_prompt=self.system_prompt, messages=self._messages, tools=tools)
 

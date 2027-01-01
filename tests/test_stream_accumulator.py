@@ -12,6 +12,10 @@ from aier.ai.types import (
     ThinkingDeltaEvent,
     ThinkingEndEvent,
     ThinkingStartEvent,
+    ToolCall,
+    ToolCallDeltaEvent,
+    ToolCallEndEvent,
+    ToolCallStartEvent,
     Usage,
 )
 
@@ -132,6 +136,111 @@ def test_known_finish_reasons_are_preserved(reason: FinishReason) -> None:
 
     assert accumulator.on_finish_reason(reason) == []
     assert accumulator.finalize().finish_reason == reason
+
+
+def test_text_switches_to_interleaved_tool_calls_and_closes_text() -> None:
+    accumulator = AssistantStreamAccumulator(provider="test-provider", model="test-model")
+    _ = accumulator.start()
+    _ = accumulator.append_text("先查一下")
+
+    assert accumulator.append_tool_call(0, id="call-1", name="weather") == [
+        TextEndEvent(content="先查一下"),
+        ToolCallStartEvent(index=0),
+    ]
+    assert accumulator.append_tool_call(1, id="call-2", name="time", arguments='{"tz":') == [
+        ToolCallStartEvent(index=1),
+        ToolCallDeltaEvent(index=1, delta='{"tz":'),
+    ]
+    assert accumulator.append_tool_call(0, arguments='"北京"') == [
+        ToolCallDeltaEvent(index=0, delta='"北京"'),
+    ]
+    assert accumulator.append_tool_call(1, arguments='"UTC"}') == [
+        ToolCallDeltaEvent(index=1, delta='"UTC"}'),
+    ]
+
+    closing = accumulator.on_finish_reason("tool_calls")
+    assert closing == [
+        ToolCallEndEvent(
+            index=0,
+            tool_call=ToolCall(id="call-1", name="weather", arguments='"北京"'),
+        ),
+        ToolCallEndEvent(
+            index=1,
+            tool_call=ToolCall(id="call-2", name="time", arguments='{"tz":"UTC"}'),
+        ),
+    ]
+
+    end = accumulator.finalize()
+    assert end.finish_reason == "tool_calls"
+    assert end.message.content == [
+        TextContent(text="先查一下"),
+        ToolCall(id="call-1", name="weather", arguments='"北京"'),
+        ToolCall(id="call-2", name="time", arguments='{"tz":"UTC"}'),
+    ]
+
+
+def test_tool_call_closes_open_thinking_block() -> None:
+    accumulator = AssistantStreamAccumulator(provider="test-provider", model="test-model")
+    _ = accumulator.start()
+    _ = accumulator.append_thinking("先想一想")
+
+    events = accumulator.append_tool_call(0, id="call-1", name="add", arguments='{"a":1}')
+
+    assert events == [
+        ThinkingEndEvent(content="先想一想"),
+        ToolCallStartEvent(index=0),
+        ToolCallDeltaEvent(index=0, delta='{"a":1}'),
+    ]
+    _ = accumulator.on_finish_reason("tool_calls")
+    assert accumulator.finalize().message.content == [
+        ThinkingContent(thinking="先想一想"),
+        ToolCall(id="call-1", name="add", arguments='{"a":1}'),
+    ]
+
+
+def test_duplicate_tool_call_id_is_idempotent() -> None:
+    accumulator = AssistantStreamAccumulator(provider="test-provider", model="test-model")
+    _ = accumulator.start()
+    _ = accumulator.append_tool_call(0, id="call-1", name="add")
+
+    assert accumulator.append_tool_call(0, id="call-1", arguments='{"a":') == [
+        ToolCallDeltaEvent(index=0, delta='{"a":'),
+    ]
+    assert accumulator.append_tool_call(0, id="call-1", arguments="1}") == [
+        ToolCallDeltaEvent(index=0, delta="1}"),
+    ]
+
+    _ = accumulator.on_finish_reason("tool_calls")
+    assert accumulator.finalize().message.content == [
+        ToolCall(id="call-1", name="add", arguments='{"a":1}'),
+    ]
+
+
+def test_finish_reason_closes_tool_calls_in_ascending_index_order() -> None:
+    accumulator = AssistantStreamAccumulator(provider="test-provider", model="test-model")
+    _ = accumulator.start()
+    _ = accumulator.append_tool_call(2, id="call-3", name="c", arguments="{}")
+    _ = accumulator.append_tool_call(0, id="call-1", name="a", arguments="{}")
+
+    closing = accumulator.on_finish_reason("tool_calls")
+
+    assert [event.index for event in closing] == [0, 2]
+    assert [event.tool_call.id for event in closing] == ["call-1", "call-3"]
+
+
+def test_tool_call_without_arguments_emits_only_start_event() -> None:
+    accumulator = AssistantStreamAccumulator(provider="test-provider", model="test-model")
+    _ = accumulator.start()
+
+    assert accumulator.append_tool_call(0, id="call-1", name="add", arguments="") == [
+        ToolCallStartEvent(index=0)
+    ]
+    assert accumulator.append_tool_call(0, id="call-1", name="", arguments="") == []
+
+    _ = accumulator.on_finish_reason("tool_calls")
+    assert accumulator.finalize().message.content == [
+        ToolCall(id="call-1", name="add", arguments="")
+    ]
 
 
 def test_finalize_snapshots_message_and_rejects_later_mutation() -> None:

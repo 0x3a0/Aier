@@ -2,7 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 import aier
-from aier.ai import ModelOptions
+from aier.ai import Context, ModelOptions, ToolDefinition, UserMessage
 from aier.ai.types import (
     AssistantMessage,
     StreamEndEvent,
@@ -56,6 +56,58 @@ def test_stream_events_do_not_expose_partial_message() -> None:
     assert end.finish_reason == "unknown"
     assert end.message is message
     assert not hasattr(end, "portion")
+
+
+def test_tool_definition_is_immutable_and_defaults_strict_to_none() -> None:
+    parameters: dict[str, object] = {
+        "type": "object",
+        "properties": {"city": {"type": "string"}},
+        "required": ["city"],
+    }
+    definition = ToolDefinition(
+        name="weather",
+        description="查询城市天气",
+        parameters=parameters,
+    )
+
+    assert definition.name == "weather"
+    assert definition.description == "查询城市天气"
+    assert definition.parameters == parameters
+    assert definition.strict is None
+    assert (
+        ToolDefinition(
+            name="weather", description="查询城市天气", parameters=parameters, strict=True
+        ).strict
+        is True
+    )
+
+    with pytest.raises(ValidationError):
+        definition.name = "other"  # type: ignore[misc]
+    with pytest.raises(ValidationError):
+        definition.strict = False  # type: ignore[misc]
+
+
+@pytest.mark.parametrize(
+    ("name", "description"),
+    [("", "查询城市天气"), ("   ", "查询城市天气"), ("weather", ""), ("weather", "   ")],
+)
+def test_tool_definition_rejects_empty_name_or_description(name: str, description: str) -> None:
+    with pytest.raises(ValidationError):
+        ToolDefinition(name=name, description=description, parameters={"type": "object"})
+
+
+def test_context_tools_only_accept_tool_definitions() -> None:
+    context = Context(
+        messages=[UserMessage(content="你好")],
+        tools=[ToolDefinition(name="weather", description="查询城市天气", parameters={})],
+    )
+
+    assert isinstance(context.tools[0], ToolDefinition)
+    with pytest.raises(ValidationError):
+        Context(
+            messages=[UserMessage(content="你好")],
+            tools=[{"type": "function", "function": {"name": "weather"}}],  # type: ignore[list-item]
+        )
 
 
 def test_importing_aier_does_not_patch_external_pydantic_str() -> None:

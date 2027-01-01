@@ -3,7 +3,7 @@ from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .tool import ToolSchema
+from .tool import ToolDefinition
 
 #: 模型结束生成的原因。除标准四枚举外，未知但非空的结束原因统一归为 unknown。
 FinishReason = Literal["stop", "tool_calls", "length", "content_filter", "unknown"]
@@ -66,7 +66,7 @@ class Context(BaseModel):
 
     system_prompt: str | None = None
     messages: list[Message]
-    tools: list[ToolSchema] | None = None
+    tools: list[ToolDefinition] | None = None
 
 
 class ModelOptions(BaseModel):

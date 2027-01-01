@@ -3,7 +3,7 @@ from typing import Any, assert_never
 
 from openai.types.chat.chat_completion_chunk import ChoiceDelta, ChoiceDeltaToolCall
 
-from ...tool import ToolSchema
+from ...tool import ToolDefinition
 from ...types import (
     AssistantMessage,
     Context,
@@ -128,35 +128,52 @@ def _serialize_message(message: Message, compat: OpenAICompat) -> dict[str, Any]
 
 
 def _serialize_assistant_message(message: AssistantMessage, compat: OpenAICompat) -> dict[str, Any]:
-    text = "".join(block.text for block in message.content if isinstance(block, TextContent))
-    converted: dict[str, Any] = {"role": "assistant", "content": text or None}
+    text_parts: list[str] = []
+    thinking_parts: list[str] = []
+    calls: list[dict[str, Any]] = []
 
-    thinking = "".join(
-        block.thinking for block in message.content if isinstance(block, ThinkingContent)
-    )
+    for block in message.content:
+        match block:
+            case TextContent():
+                text_parts.append(block.text)
+            case ThinkingContent():
+                thinking_parts.append(block.thinking)
+            case ToolCall():
+                calls.append(
+                    {
+                        "id": block.id,
+                        "type": "function",
+                        "function": {"name": block.name, "arguments": block.arguments},
+                    }
+                )
+            case _:
+                assert_never(block)
+
+    converted: dict[str, Any] = {"role": "assistant", "content": "".join(text_parts) or None}
+
+    thinking = "".join(thinking_parts)
     if compat.reasoning_field is not None and thinking:
         converted[compat.reasoning_field] = thinking
 
-    calls = [
-        {
-            "id": block.id,
-            "type": "function",
-            "function": {"name": block.name, "arguments": block.arguments},
-        }
-        for block in message.content
-        if isinstance(block, ToolCall)
-    ]
     if calls:
         converted["tool_calls"] = calls
 
     return converted
 
 
-def _serialize_tools(tools: Sequence[ToolSchema]) -> list[dict[str, Any]]:
-    """校验支持的工具种类，保留调用方的完整 schema。"""
-    if any(tool.get("type") != "function" for tool in tools):
-        raise ValueError("目前仅支持 function 工具")
-    return list(tools)
+def _serialize_tools(tools: Sequence[ToolDefinition]) -> list[dict[str, Any]]:
+    """将协议无关的 Tool Definition 转为 OpenAI function 工具结构。"""
+    serialized: list[dict[str, Any]] = []
+    for tool in tools:
+        function: dict[str, Any] = {
+            "name": tool.name,
+            "description": tool.description,
+            "parameters": tool.parameters,
+        }
+        if tool.strict is not None:
+            function["strict"] = tool.strict
+        serialized.append({"type": "function", "function": function})
+    return serialized
 
 
 def parse_finish_reason(reason: str | None) -> FinishReason | None:

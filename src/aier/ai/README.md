@@ -44,28 +44,28 @@ if __name__ == "__main__":
 Context 包含 system_prompt、messages 和可选的 tools。
 AI 层不自动追加历史，也不执行工具。
 
-工具直接使用 OpenAI Chat Completions 的 schema，无需继承工具类：
+工具使用协议无关的 ToolDefinition 描述，无需继承工具类：
 
 ~~~python
-from aier.ai import Context, ToolSchema, UserMessage
+from aier.ai import Context, ToolDefinition, UserMessage
 
-tool: ToolSchema = {
-    "type": "function",
-    "function": {
-        "name": "add",
-        "description": "计算两个整数之和",
-        "parameters": {
-            "type": "object",
-            "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}},
-            "required": ["a", "b"],
-        },
+tool = ToolDefinition(
+    name="add",
+    description="计算两个整数之和",
+    parameters={
+        "type": "object",
+        "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}},
+        "required": ["a", "b"],
     },
-}
+)
 context = Context(messages=[UserMessage(content="计算 1 加 2")], tools=[tool])
 ~~~
 
-schema 中的可选参数、嵌套字段和 strict 等设置原样传递，具体支持范围由所用接口决定。
-不传工具时，请求中省略 tools；其他工具类型会抛出 ValueError。
+ToolDefinition 不可变，包含 name、description、parameters 与可选的 strict。
+parameters 为 JSON Schema；strict 缺省为 None 时请求中不发送，显式设置 True 或 False
+时由 Provider 透传。OpenAI Provider 在请求边界将其转换为 function 工具结构；
+Agent 层的 AgentTool 通过 to_definition() 导出 ToolDefinition。
+不传工具或传入空列表时，请求中省略 tools。
 
 模型返回的 ToolCall 包含 id、name 和原始 arguments 字符串。
 调用方负责解析和校验参数、执行工具，再将完整模型消息及工具结果追加到上下文。
@@ -84,7 +84,9 @@ Provider 会将其转换为接口所需的 tool_call_id，并转换模型消息�
 
 中间事件轻量且不可变，不携带会随流变化的消息引用。
 delta 仅表示本次增量，最终完整消息位于 StreamEndEvent.message。
-工具事件的 index 仅在本条响应内标识调用，允许不同工具的参数片段交错返回。
+工具事件的 index 仅在本条响应内标识调用，允许多个工具的参数片段交错返回。
+收到工具调用增量时会自动闭合已打开的思考块与文本块；同一索引重复下发非空 id 时
+保留首个 id 不重复拼接；结束原因到达时按 index 升序闭合所有工具调用块。
 
 思考内容入站自动兼容 reasoning_content 与 reasoning 两种生态扩展字段。
 默认出站请求会把历史助手消息中的思考内容写回 reasoning_content；对接严格官方

@@ -135,7 +135,7 @@ def test_tool_call_round_trip() -> None:
     assert tool_message.id == "call-1"
     assert tool_message.content[0].text == "3"
     assert second_context.tools is not None
-    assert second_context.tools[0]["function"]["name"] == "add"
+    assert second_context.tools[0].name == "add"
 
 
 @pytest.mark.parametrize(

@@ -8,7 +8,7 @@
 """
 
 from .agent import Agent, AgentEvent, AgentTool, MaxIterationsError, RunEndEvent, ToolResultEvent
-from .ai import Context, Model, ModelOptions, ToolSchema, UserMessage, get_model
+from .ai import Context, Model, ModelOptions, ToolDefinition, UserMessage, get_model
 from .ai.types import (
     AssistantMessage,
     Message,
@@ -33,9 +33,9 @@ __all__ = [
     "TextContent",
     "ThinkingContent",
     "ToolCall",
+    "ToolDefinition",
     "ToolResultEvent",
     "ToolResultMessage",
-    "ToolSchema",
     "Usage",
     "UserMessage",
     "get_model",

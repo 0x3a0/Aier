@@ -9,7 +9,7 @@ import pytest
 from openai import AsyncOpenAI
 from pydantic import ValidationError
 
-from aier.ai import Context, ModelOptions, UserMessage
+from aier.ai import Context, ModelOptions, ToolDefinition, UserMessage
 from aier.ai.providers import OpenAICompat, OpenAICompletionsModel
 from aier.ai.types import (
     AssistantMessage,
@@ -17,6 +17,8 @@ from aier.ai.types import (
     StreamEndEvent,
     TextContent,
     ThinkingContent,
+    ToolCall,
+    ToolResultMessage,
     Usage,
 )
 
@@ -138,6 +140,354 @@ def _thinking_history() -> Context:
             _assistant_message(ThinkingContent(thinking="先想"), TextContent(text="答")),
         ]
     )
+
+
+def _tool_definition(strict: bool | None = None) -> ToolDefinition:
+    return ToolDefinition(
+        name="add",
+        description="计算两个整数之和",
+        parameters={
+            "type": "object",
+            "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}},
+            "required": ["a", "b"],
+        },
+        strict=strict,
+    )
+
+
+def test_tool_definitions_serialize_to_openai_functions() -> None:
+    requests: list[dict[str, Any]] = []
+
+    async def scenario() -> None:
+        client = _client_for([_chunk(content="ok"), _chunk(finish_reason="stop")], requests)
+        try:
+            model = OpenAICompletionsModel("test-model", client=client)
+            await _collect(
+                model,
+                Context(
+                    messages=[UserMessage(content="hi")],
+                    tools=[_tool_definition(), _tool_definition(strict=False)],
+                ),
+            )
+        finally:
+            await client.close()
+
+    _run(scenario())
+
+    assert requests[0]["tools"] == [
+        {
+            "type": "function",
+            "function": {
+                "name": "add",
+                "description": "计算两个整数之和",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}},
+                    "required": ["a", "b"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "add",
+                "description": "计算两个整数之和",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}},
+                    "required": ["a", "b"],
+                },
+                "strict": False,
+            },
+        },
+    ]
+
+
+def test_strict_true_is_forwarded_in_function_tool() -> None:
+    requests: list[dict[str, Any]] = []
+
+    async def scenario() -> None:
+        client = _client_for([_chunk(content="ok"), _chunk(finish_reason="stop")], requests)
+        try:
+            model = OpenAICompletionsModel("test-model", client=client)
+            await _collect(
+                model,
+                Context(
+                    messages=[UserMessage(content="hi")],
+                    tools=[_tool_definition(strict=True)],
+                ),
+            )
+        finally:
+            await client.close()
+
+    _run(scenario())
+
+    assert requests[0]["tools"][0]["function"]["strict"] is True
+
+
+@pytest.mark.parametrize("tools", [None, []])
+def test_missing_or_empty_tools_omit_tools_field(
+    tools: list[ToolDefinition] | None,
+) -> None:
+    requests: list[dict[str, Any]] = []
+
+    async def scenario() -> None:
+        client = _client_for([_chunk(content="ok"), _chunk(finish_reason="stop")], requests)
+        try:
+            model = OpenAICompletionsModel("test-model", client=client)
+            await _collect(
+                model,
+                Context(messages=[UserMessage(content="hi")], tools=tools),
+            )
+        finally:
+            await client.close()
+
+    _run(scenario())
+
+    assert "tools" not in requests[0]
+
+
+def test_tool_call_and_tool_result_round_trip_serialization() -> None:
+    assistant = AssistantMessage(
+        role="assistant",
+        content=[
+            ThinkingContent(thinking="先算一下"),
+            TextContent(text="我来计算"),
+            ToolCall(id="call-1", name="add", arguments='{"a": 1, "b": 2}'),
+        ],
+        provider="openai-completions",
+        model="test-model",
+        response_id="chatcmpl-0",
+        create_timestamp=1699999999,
+        finish_reason="tool_calls",
+    )
+    context = Context(
+        messages=[
+            UserMessage(content="1 加 2 等于几"),
+            assistant,
+            ToolResultMessage(
+                id="call-1",
+                name="add",
+                content=[TextContent(text="3")],
+            ),
+        ]
+    )
+
+    messages = _request_messages(context)
+
+    assert messages == [
+        {"role": "user", "content": "1 加 2 等于几"},
+        {
+            "role": "assistant",
+            "content": "我来计算",
+            "reasoning_content": "先算一下",
+            "tool_calls": [
+                {
+                    "id": "call-1",
+                    "type": "function",
+                    "function": {"name": "add", "arguments": '{"a": 1, "b": 2}'},
+                }
+            ],
+        },
+        {"role": "tool", "tool_call_id": "call-1", "content": "3"},
+    ]
+
+
+def test_assistant_message_with_only_tool_calls_has_null_content() -> None:
+    assistant = AssistantMessage(
+        role="assistant",
+        content=[ToolCall(id="call-1", name="add", arguments="{}")],
+        provider="openai-completions",
+        model="test-model",
+        response_id="chatcmpl-0",
+        create_timestamp=1699999999,
+        finish_reason="tool_calls",
+    )
+
+    messages = _request_messages(Context(messages=[assistant]))
+
+    assert messages == [
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "call-1",
+                    "type": "function",
+                    "function": {"name": "add", "arguments": "{}"},
+                }
+            ],
+        }
+    ]
+
+
+def _tool_chunk(
+    index: int,
+    *,
+    id: str | None = None,
+    name: str | None = None,
+    arguments: str | None = None,
+) -> dict[str, Any]:
+    call: dict[str, Any] = {"index": index}
+    if id is not None:
+        call["id"] = id
+        call["type"] = "function"
+    if name is not None or arguments is not None:
+        function: dict[str, Any] = {}
+        if name is not None:
+            function["name"] = name
+        if arguments is not None:
+            function["arguments"] = arguments
+        call["function"] = function
+    return _chunk(delta_extra={"tool_calls": [call]})
+
+
+def test_interleaved_tool_call_stream_end_to_end() -> None:
+    events = _stream_events(
+        [
+            _chunk(content="先查两个城市"),
+            _tool_chunk(0, id="call-1", name="weather"),
+            _tool_chunk(1, id="call-2", name="time"),
+            _tool_chunk(0, arguments='{"city": "北'),
+            _tool_chunk(1, arguments='{"tz": "UTC"}'),
+            _tool_chunk(0, arguments='京"}'),
+            _chunk(finish_reason="tool_calls"),
+        ]
+    )
+
+    assert [event.type for event in events] == [
+        "stream_start",
+        "text_start",
+        "text_delta",
+        "text_end",
+        "tool_call_start",
+        "tool_call_start",
+        "tool_call_delta",
+        "tool_call_delta",
+        "tool_call_delta",
+        "tool_call_end",
+        "tool_call_end",
+        "stream_end",
+    ]
+    assert [event.index for event in events if event.type == "tool_call_start"] == [0, 1]
+    assert [(event.index, event.delta) for event in events if event.type == "tool_call_delta"] == [
+        (0, '{"city": "北'),
+        (1, '{"tz": "UTC"}'),
+        (0, '京"}'),
+    ]
+    assert [event.index for event in events if event.type == "tool_call_end"] == [0, 1]
+
+    end = events[-1]
+    assert isinstance(end, StreamEndEvent)
+    assert end.finish_reason == "tool_calls"
+    assert end.message.content == [
+        TextContent(text="先查两个城市"),
+        ToolCall(id="call-1", name="weather", arguments='{"city": "北京"}'),
+        ToolCall(id="call-2", name="time", arguments='{"tz": "UTC"}'),
+    ]
+
+
+def test_duplicate_tool_call_id_is_deduplicated_end_to_end() -> None:
+    events = _stream_events(
+        [
+            _tool_chunk(0, id="call-1", name="add", arguments='{"a":'),
+            _tool_chunk(0, id="call-1", arguments='1, "b": 2}'),
+            _chunk(finish_reason="tool_calls"),
+        ]
+    )
+
+    assert [event.type for event in events].count("tool_call_start") == 1
+    end = events[-1]
+    assert isinstance(end, StreamEndEvent)
+    assert end.message.content == [
+        ToolCall(id="call-1", name="add", arguments='{"a":1, "b": 2}'),
+    ]
+
+
+def test_tool_call_and_tool_result_multi_turn_round_trip_end_to_end() -> None:
+    requests: list[dict[str, Any]] = []
+    first_body = _sse(
+        [
+            _tool_chunk(0, id="call-1", name="add", arguments='{"a": 1,'),
+            _tool_chunk(0, arguments=' "b": 2}'),
+            _chunk(finish_reason="tool_calls"),
+        ]
+    )
+    second_body = _sse([_chunk(content="等于 3"), _chunk(finish_reason="stop")])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads(request.content))
+        body = first_body if len(requests) == 1 else second_body
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body)
+
+    async def scenario() -> tuple[AssistantMessage, list[AssistantMessage]]:
+        http_client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        client = AsyncOpenAI(
+            api_key="test-key",
+            base_url="https://example.test/v1",
+            http_client=http_client,
+        )
+        try:
+            model = OpenAICompletionsModel("test-model", client=client)
+            context = Context(
+                messages=[UserMessage(content="1 加 2 等于几")],
+                tools=[_tool_definition()],
+            )
+            first_events = await _collect(model, context)
+            first_end = first_events[-1]
+            assert isinstance(first_end, StreamEndEvent)
+
+            context.messages.append(first_end.message)
+            context.messages.append(
+                ToolResultMessage(
+                    id="call-1",
+                    name="add",
+                    content=[TextContent(text="3")],
+                )
+            )
+            second_events = await _collect(model, context)
+            second_end = second_events[-1]
+            assert isinstance(second_end, StreamEndEvent)
+            return first_end.message, [first_end.message, second_end.message]
+        finally:
+            await client.close()
+
+    first_message, _ = _run(scenario())
+
+    assert first_message.finish_reason == "tool_calls"
+    assert first_message.content == [
+        ToolCall(id="call-1", name="add", arguments='{"a": 1, "b": 2}'),
+    ]
+    assert len(requests) == 2
+    assert requests[0]["tools"] == [
+        {
+            "type": "function",
+            "function": {
+                "name": "add",
+                "description": "计算两个整数之和",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}},
+                    "required": ["a", "b"],
+                },
+            },
+        }
+    ]
+    assert requests[1]["messages"] == [
+        {"role": "user", "content": "1 加 2 等于几"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "call-1",
+                    "type": "function",
+                    "function": {"name": "add", "arguments": '{"a": 1, "b": 2}'},
+                }
+            ],
+        },
+        {"role": "tool", "tool_call_id": "call-1", "content": "3"},
+    ]
 
 
 def test_openai_compat_defaults_and_immutability() -> None:
