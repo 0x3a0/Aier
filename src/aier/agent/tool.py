@@ -21,9 +21,9 @@ class AgentTool:
     handler: Callable[[Any], Awaitable[str]]
 
     def __post_init__(self) -> None:
-        if not self.name:
+        if not self.name.strip():
             raise ValueError("工具 name 不可为空")
-        if not self.description:
+        if not self.description.strip():
             raise ValueError(f"工具 {self.name} 缺少 description")
         if not (isinstance(self.args_model, type) and issubclass(self.args_model, BaseModel)):
             raise TypeError(f"工具 {self.name} 的 args_model 必须是 BaseModel 子类")

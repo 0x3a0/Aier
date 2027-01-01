@@ -142,9 +142,9 @@ def _thinking_history() -> Context:
     )
 
 
-def _tool_definition(strict: bool | None = None) -> ToolDefinition:
+def _tool_definition(*, name: str = "add", strict: bool | None = None) -> ToolDefinition:
     return ToolDefinition(
-        name="add",
+        name=name,
         description="计算两个整数之和",
         parameters={
             "type": "object",
@@ -166,7 +166,7 @@ def test_tool_definitions_serialize_to_openai_functions() -> None:
                 model,
                 Context(
                     messages=[UserMessage(content="hi")],
-                    tools=[_tool_definition(), _tool_definition(strict=False)],
+                    tools=[_tool_definition(), _tool_definition(name="multiply", strict=False)],
                 ),
             )
         finally:
@@ -190,7 +190,7 @@ def test_tool_definitions_serialize_to_openai_functions() -> None:
         {
             "type": "function",
             "function": {
-                "name": "add",
+                "name": "multiply",
                 "description": "计算两个整数之和",
                 "parameters": {
                     "type": "object",

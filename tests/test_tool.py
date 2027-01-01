@@ -31,14 +31,16 @@ def test_definition_is_derived_from_args_model() -> None:
     assert not hasattr(definition, "handler")
 
 
-def test_empty_name_is_rejected() -> None:
+@pytest.mark.parametrize("name", ["", "   "])
+def test_empty_name_is_rejected(name: str) -> None:
     with pytest.raises(ValueError, match="name"):
-        AgentTool(name="", description="计算两个整数之和", args_model=AddArgs, handler=add)
+        AgentTool(name=name, description="计算两个整数之和", args_model=AddArgs, handler=add)
 
 
-def test_empty_description_is_rejected() -> None:
+@pytest.mark.parametrize("description", ["", "   "])
+def test_empty_description_is_rejected(description: str) -> None:
     with pytest.raises(ValueError, match="description"):
-        AgentTool(name="add", description="", args_model=AddArgs, handler=add)
+        AgentTool(name="add", description=description, args_model=AddArgs, handler=add)
 
 
 def test_args_model_must_be_pydantic_model() -> None:
