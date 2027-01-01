@@ -1,5 +1,14 @@
-from .model import get_model
-from .tool import Tool
+from .model import Model, ModelOptions, get_model
+from .stream import AssistantStreamAccumulator
+from .tool import ToolDefinition
 from .types import Context, UserMessage
 
-__all__ = ["Context", "Tool", "UserMessage", "get_model"]
+__all__ = [
+    "AssistantStreamAccumulator",
+    "Context",
+    "Model",
+    "ModelOptions",
+    "ToolDefinition",
+    "UserMessage",
+    "get_model",
+]

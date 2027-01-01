@@ -1,14 +1,12 @@
-from typing import ClassVar, Literal
+from collections.abc import Sequence
+from typing import Any, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-from .tool import Tool
+from .tool import ToolDefinition
 
-BaseModel.__str__ = BaseModel.__repr__
-
-#: 模型结束生成的原因。OpenAI 兼容接口除 stop / tool_calls 外，
-#: 还会在触达 token 上限或内容过滤时返回 length / content_filter。
-FinishReason = Literal["stop", "tool_calls", "length", "content_filter"]
+#: 模型结束生成的原因。除标准四枚举外，未知但非空的结束原因统一归为 unknown。
+FinishReason = Literal["stop", "tool_calls", "length", "content_filter", "unknown"]
 
 
 class TextContent(BaseModel):
@@ -47,8 +45,8 @@ class AssistantMessage(BaseModel):
     provider: str | None = None
     model: str
     response_id: str
-    usage: Usage
-    finish_reason: FinishReason
+    usage: Usage | None = None
+    finish_reason: FinishReason | None = None
     create_timestamp: int
 
 
@@ -68,69 +66,85 @@ class Context(BaseModel):
 
     system_prompt: str | None = None
     messages: list[Message]
-    tools: list[Tool] | None = None
+    tools: list[ToolDefinition] | None = None
 
 
-class StreamStartEvent(BaseModel):
+class ModelOptions(BaseModel):
+    """单次推理请求的调用选项。
+
+    跨 Provider 通用的生成参数直接建模；协议特有的扩展参数通过 `extra` 逃生舱显式透传。
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    temperature: float | None = None
+    max_tokens: int | None = None
+    top_p: float | None = None
+    stop: str | Sequence[str] | None = None
+    timeout: float | None = None
+    include_usage: bool | None = None
+    extra: dict[str, Any] = Field(default_factory=dict)
+
+
+class _Event(BaseModel):
+    """流式事件的私有基类：轻量且不可变，不携带可被后续 chunk 篡改的消息引用。"""
+
+    model_config = ConfigDict(frozen=True)
+
+
+class StreamStartEvent(_Event):
     type: Literal["stream_start"] = "stream_start"
-    portion: AssistantMessage
 
 
-class ThinkingStartEvent(BaseModel):
+class ThinkingStartEvent(_Event):
     type: Literal["thinking_start"] = "thinking_start"
-    portion: AssistantMessage
 
 
-class ThinkingDeltaEvent(BaseModel):
+class ThinkingDeltaEvent(_Event):
     type: Literal["thinking_delta"] = "thinking_delta"
     delta: str
-    portion: AssistantMessage
 
 
-class ThinkingEndEvent(BaseModel):
+class ThinkingEndEvent(_Event):
     type: Literal["thinking_end"] = "thinking_end"
     content: str
-    portion: AssistantMessage
 
 
-class TextStartEvent(BaseModel):
+class TextStartEvent(_Event):
     type: Literal["text_start"] = "text_start"
-    portion: AssistantMessage
 
 
-class TextDeltaEvent(BaseModel):
+class TextDeltaEvent(_Event):
     type: Literal["text_delta"] = "text_delta"
     delta: str
-    portion: AssistantMessage
 
 
-class TextEndEvent(BaseModel):
+class TextEndEvent(_Event):
     type: Literal["text_end"] = "text_end"
     content: str
-    portion: AssistantMessage
 
 
-class ToolCallStartEvent(BaseModel):
+class ToolCallStartEvent(_Event):
     type: Literal["tool_call_start"] = "tool_call_start"
-    portion: AssistantMessage
+    index: int
 
 
-class ToolCallDeltaEvent(BaseModel):
+class ToolCallDeltaEvent(_Event):
     type: Literal["tool_call_delta"] = "tool_call_delta"
+    index: int
     delta: str
-    portion: AssistantMessage
 
 
-class ToolCallEndEvent(BaseModel):
+class ToolCallEndEvent(_Event):
     type: Literal["tool_call_end"] = "tool_call_end"
+    index: int
     tool_call: ToolCall
-    portion: AssistantMessage
 
 
-class StreamEndEvent(BaseModel):
+class StreamEndEvent(_Event):
     type: Literal["stream_end"] = "stream_end"
     finish_reason: FinishReason
-    portion: AssistantMessage
+    message: AssistantMessage
 
 
 AssistantMessageEvent = (
