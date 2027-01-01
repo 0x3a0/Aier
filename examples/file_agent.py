@@ -16,7 +16,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
-from aier import Agent, AgentTool, get_model
+from aier import Agent, AgentTool, ModelOptions, get_model
 
 #: 工具只能访问当前工作目录，避免越权读取
 ROOT = Path.cwd().resolve()
@@ -147,7 +147,12 @@ async def main() -> None:
         getenv("API_KEY") or "",
         base_url=getenv("BASE_URL"),
     ) as model:
-        agent = Agent(model, tools=TOOLS, system_prompt=SYSTEM_PROMPT)
+        agent = Agent(
+            model,
+            tools=TOOLS,
+            system_prompt=SYSTEM_PROMPT,
+            model_options=ModelOptions(temperature=0.2),
+        )
         async for event in agent.run(question):
             if event.type == "text_delta":
                 print(event.delta, end="", flush=True)

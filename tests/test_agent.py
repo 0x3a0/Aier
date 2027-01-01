@@ -10,6 +10,7 @@ from aier import (
     AgentTool,
     AssistantMessage,
     MaxIterationsError,
+    ModelOptions,
     RunEndEvent,
     TextContent,
     ToolCall,
@@ -92,6 +93,46 @@ def test_single_turn_text_run() -> None:
     # 未注册工具时上下文不带 tools，与 AI 层约定一致
     assert model.contexts[0].system_prompt == "你是助手"
     assert model.contexts[0].tools is None
+
+
+def test_tool_definitions_are_passed_to_model() -> None:
+    tool = _add_tool()
+    model = FakeModel([assistant(TextContent(text="你好"))])
+    agent = Agent(model, tools=[tool])
+
+    _run(agent, "你好")
+
+    assert model.contexts[0].tools == [tool.to_definition()]
+
+
+def test_model_options_are_passed_through_each_round() -> None:
+    options = ModelOptions(temperature=0.2, max_tokens=64, extra={"seed": 7})
+    model = FakeModel(
+        [
+            assistant(
+                ToolCall(id="call-1", name="add", arguments='{"a": 1, "b": 2}'),
+                finish_reason="tool_calls",
+            ),
+            assistant(TextContent(text="结果是 3")),
+        ]
+    )
+    agent = Agent(model, tools=[_add_tool()], model_options=options)
+
+    events = _run(agent, "1 加 2 等于几")
+
+    assert isinstance(events[-1], RunEndEvent)
+    assert model.options == [options, options]
+    assert model.options[0] is options
+    assert model.options[1] is options
+
+
+def test_model_options_default_to_none() -> None:
+    model = FakeModel([assistant(TextContent(text="你好"))])
+    agent = Agent(model)
+
+    _run(agent, "你好")
+
+    assert model.options == [None]
 
 
 def test_tool_call_round_trip() -> None:
@@ -259,6 +300,26 @@ def test_max_iterations_raises_without_run_end() -> None:
 def test_duplicate_tool_names_are_rejected() -> None:
     with pytest.raises(ValueError, match="工具名重复"):
         Agent(FakeModel([]), tools=[_add_tool(), _add_tool()])
+
+
+def test_history_is_read_only_and_accumulates_across_runs() -> None:
+    model = FakeModel(
+        [assistant(TextContent(text="第一次")), assistant(TextContent(text="第二次"))]
+    )
+    agent = Agent(model)
+
+    _run(agent, "第一句")
+    _run(agent, "第二句")
+
+    assert isinstance(agent.history, tuple)
+    assert [message.role for message in agent.history] == [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+    ]
+    with pytest.raises(AttributeError):
+        agent.history.append(UserMessage(content="外部注入"))  # type: ignore[attr-defined]
 
 
 def test_reset_clears_history() -> None:

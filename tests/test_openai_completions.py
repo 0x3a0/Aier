@@ -387,6 +387,78 @@ def test_interleaved_tool_call_stream_end_to_end() -> None:
     ]
 
 
+def test_thinking_text_interleaved_tool_calls_and_trailing_usage_end_to_end() -> None:
+    events = _stream_events(
+        [
+            _chunk(delta_extra={"reasoning_content": "先"}),
+            _chunk(delta_extra={"reasoning_content": "想"}),
+            _chunk(content="我来"),
+            _chunk(content="查一下"),
+            _tool_chunk(0, id="call-1", name="weather"),
+            _tool_chunk(1, id="call-2", name="time"),
+            _tool_chunk(0, arguments='{"city": "北'),
+            _tool_chunk(1, arguments='{"tz": "UTC"}'),
+            _tool_chunk(0, arguments='京"}'),
+            _chunk(finish_reason="tool_calls"),
+            {
+                "object": "chat.completion.chunk",
+                "choices": [],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 8, "total_tokens": 20},
+            },
+        ]
+    )
+
+    assert [event.type for event in events] == [
+        "stream_start",
+        "thinking_start",
+        "thinking_delta",
+        "thinking_delta",
+        "thinking_end",
+        "text_start",
+        "text_delta",
+        "text_delta",
+        "text_end",
+        "tool_call_start",
+        "tool_call_start",
+        "tool_call_delta",
+        "tool_call_delta",
+        "tool_call_delta",
+        "tool_call_end",
+        "tool_call_end",
+        "stream_end",
+    ]
+    assert [event.delta for event in events if event.type == "thinking_delta"] == ["先", "想"]
+    assert next(event.content for event in events if event.type == "thinking_end") == "先想"
+    assert [event.delta for event in events if event.type == "text_delta"] == ["我来", "查一下"]
+    assert next(event.content for event in events if event.type == "text_end") == "我来查一下"
+    assert [(event.index, event.delta) for event in events if event.type == "tool_call_delta"] == [
+        (0, '{"city": "北'),
+        (1, '{"tz": "UTC"}'),
+        (0, '京"}'),
+    ]
+    assert [event.index for event in events if event.type == "tool_call_end"] == [0, 1]
+    assert [event.tool_call for event in events if event.type == "tool_call_end"] == [
+        ToolCall(id="call-1", name="weather", arguments='{"city": "北京"}'),
+        ToolCall(id="call-2", name="time", arguments='{"tz": "UTC"}'),
+    ]
+
+    end = events[-1]
+    assert isinstance(end, StreamEndEvent)
+    assert end.finish_reason == "tool_calls"
+    assert end.message.provider == "openai-completions"
+    assert end.message.model == "test-model"
+    assert end.message.response_id == "chatcmpl-1"
+    assert end.message.create_timestamp == 1700000000
+    assert end.message.finish_reason == "tool_calls"
+    assert end.message.usage == Usage(input=12, output=8, total_tokens=20)
+    assert end.message.content == [
+        ThinkingContent(thinking="先想"),
+        TextContent(text="我来查一下"),
+        ToolCall(id="call-1", name="weather", arguments='{"city": "北京"}'),
+        ToolCall(id="call-2", name="time", arguments='{"tz": "UTC"}'),
+    ]
+
+
 def test_duplicate_tool_call_id_is_deduplicated_end_to_end() -> None:
     events = _stream_events(
         [

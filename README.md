@@ -23,7 +23,7 @@ from os import getenv
 
 from pydantic import BaseModel, Field
 
-from aier import Agent, AgentTool, get_model
+from aier import Agent, AgentTool, ModelOptions, get_model
 
 
 class AddArgs(BaseModel):
@@ -48,6 +48,7 @@ async def main() -> None:
                 )
             ],
             system_prompt="请简洁回答。",
+            model_options=ModelOptions(temperature=0.7),
         )
         async for event in agent.run("1 加 2 等于几？"):
             if event.type == "text_delta":
@@ -60,6 +61,7 @@ asyncio.run(main())
 ```
 
 `Agent` 持有对话历史，跨 `run` 累积，`agent.history` 只读查看，`agent.reset()` 清空。
+可选的 `model_options`（**Model Options**）会在每轮请求底层 **Model** 时原样透传。
 工具失败的错误文本会回灌给模型，运行不会中断；达到迭代上限时抛出 `MaxIterationsError`。
 
 ## 分层
@@ -67,15 +69,13 @@ asyncio.run(main())
 | 层 | 职责 | 文档 |
 | --- | --- | --- |
 | `aier.ai` | 原生异步流式模型调用、事件解析、消息与线协议转换；不持有历史、不执行工具 | [AI 层文档](src/aier/ai/README.md) |
-| `aier.agent` | ReAct 循环、工具注册与执行、失败回填、迭代上限；持有历史 | [MVP 方案](docs/MVP.md) |
+| `aier.agent` | ReAct 循环、工具注册与执行、失败回填、迭代上限；持有历史 | [术语表](GLOSSARY.md) |
 
 ## 文档
 
 - [术语表](GLOSSARY.md)
-- [MVP 方案与验收清单](docs/MVP.md)
-- [设计决策](docs/DECISIONS.md)
-- [ADR：Agent 持有对话历史](docs/adr/0001-agent-holds-history.md)
-- [AI 层规格](docs/SPEC.md)
+- [ADR-0001：协议无关的 AI 层中间表示](docs/adr/0001-protocol-agnostic-ai-ir.md)
+- [ADR-0002：流式中间事件不携带部分消息快照](docs/adr/0002-stream-events-omit-partial-message.md)
 
 ## License
 

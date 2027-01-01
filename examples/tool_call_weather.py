@@ -10,7 +10,7 @@ from os import getenv
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
-from aier import Agent, AgentTool, get_model
+from aier import Agent, AgentTool, ModelOptions, get_model
 
 #: 写死的天气数据，避免示例依赖外部 API
 _WEATHER_DATA: dict[str, dict[str, object]] = {
@@ -55,6 +55,7 @@ async def main() -> None:
             model,
             tools=TOOLS,
             system_prompt="你是一个乐于助人的天气助手，回答时请使用中文。",
+            model_options=ModelOptions(temperature=0.7),
         )
         for question in QUESTIONS:
             print(f"\n用户：{question}")

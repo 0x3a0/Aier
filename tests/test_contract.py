@@ -110,6 +110,18 @@ def test_context_tools_only_accept_tool_definitions() -> None:
         )
 
 
+def test_public_exports_expose_current_model_contract() -> None:
+    import aier.ai as ai
+
+    assert aier.Model is ai.Model
+    assert aier.ModelOptions is ai.ModelOptions
+    assert aier.ToolDefinition is ai.ToolDefinition
+    for package in (aier, ai):
+        assert all(hasattr(package, name) for name in package.__all__)
+        assert "ToolSchema" not in package.__all__
+        assert not hasattr(package, "ToolSchema")
+
+
 def test_importing_aier_does_not_patch_external_pydantic_str() -> None:
     from pydantic import BaseModel
 

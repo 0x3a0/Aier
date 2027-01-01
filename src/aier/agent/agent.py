@@ -3,7 +3,7 @@ from collections.abc import AsyncGenerator, Sequence
 
 from pydantic import ValidationError
 
-from ..ai import Model
+from ..ai import Model, ModelOptions
 from ..ai.tool import ToolDefinition
 from ..ai.types import (
     AssistantMessage,
@@ -40,6 +40,7 @@ class Agent:
         system_prompt: str | None = None,
         max_iterations: int = DEFAULT_MAX_ITERATIONS,
         max_tool_result_chars: int = DEFAULT_MAX_TOOL_RESULT_CHARS,
+        model_options: ModelOptions | None = None,
     ) -> None:
         if max_iterations < 1:
             raise ValueError("max_iterations 至少为 1")
@@ -47,6 +48,7 @@ class Agent:
             raise ValueError("max_tool_result_chars 至少为 1")
 
         self.model = model
+        self.model_options = model_options
         self.system_prompt = system_prompt
         self.max_iterations = max_iterations
         self.max_tool_result_chars = max_tool_result_chars
@@ -82,7 +84,7 @@ class Agent:
 
             # 每次请求都基于当前完整历史重建上下文，AI 层只读取不修改。
             context = self._build_context()
-            async for event in self.model.stream_invoke(context):
+            async for event in self.model.stream_invoke(context, self.model_options):
                 yield event
                 if event.type == "tool_call_end":
                     tool_calls.append(event.tool_call)
